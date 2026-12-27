@@ -26,6 +26,7 @@
 #include <AP_RPM/AP_RPM.h>
 #include <AP_Parachute/AP_Parachute.h>
 #include <AP_Relay/AP_Relay.h>
+#include <AP_Arming/AP_Arming.h>
 #include "AP_ICEngine.h"
 
 extern const AP_HAL::HAL& hal;
@@ -220,17 +221,32 @@ void AP_ICEngine::init()
     param_conversion();
 }
 
-// PARAMETER_CONVERSION - Added: Aug-2024 for ArduPilot-4.6
 void AP_ICEngine::param_conversion()
 {
-    if (!enable || (param_format_version == 1)) {
-        // not enabled or conversion has already been done
+    if (!enable) {
+        return;
+    }
+
+    const int8_t format_version = param_format_version.get();
+    if (format_version >= 2) {
+        // conversion has already been done
         return;
     }
 
     // Set format version so the conversion is not done again
-    param_format_version.set_and_save(1);
+    param_format_version.set_and_save(2);
 
+    // PARAMETER_CONVERSION - Added: Dec-2026
+    // The engine throttle was the main throttle output, it now has its own function.
+    if (!SRV_Channels::function_assigned(SRV_Channel::k_engine_throttle)) {
+        SRV_Channels::force_change_function(SRV_Channel::k_throttle, SRV_Channel::k_engine_throttle);
+    }
+
+    if (format_version >= 1) {
+        return;
+    }
+
+    // PARAMETER_CONVERSION - Added: Aug-2024 for ArduPilot-4.6
     AP_Param::ConversionInfo info;
     if (!AP_Param::find_key_by_pointer(this, info.old_key)) {
         return;
@@ -354,7 +370,7 @@ void AP_ICEngine::update(void)
 
     // Stop on emergency stop
     if (SRV_Channels::get_emergency_stop()) {
-        // Throttle is already forced to 0 in this case, ignition should also be stopped.
+        // Engine throttle is already forced to 0 in this case, ignition should also be stopped.
         // Starter should not run.
         should_run = false;
     }
@@ -515,21 +531,52 @@ void AP_ICEngine::update(void)
 
 
 /*
-  check for throttle override. This allows the ICE controller to force
-  the correct starting throttle when starting the engine and maintain idle when disarmed
+  Update the engine throttle output from the slew limited main throttle output
+  This should be called after the vehicle has made all changes to the main throttle output
 
-  base_throttle is the throttle before the disarmed override
-  check. This allows for throttle control while disarmed
+  Returns true if the demand is being overridden
  */
-bool AP_ICEngine::throttle_override(float &percentage, const float base_throttle)
+bool AP_ICEngine::update_throttle()
 {
     if (!enable) {
         return false;
     }
 
+    // The vehicle's throttle demand
+    float throttle = SRV_Channels::get_slew_limited_output_scaled(SRV_Channel::k_throttle);
+
+    const AP_Arming &arming = AP::arming();
+    const bool armed = arming.is_armed();
+    if (!armed) {
+        if (allow_throttle_while_disarmed()) {
+            // The main throttle is zeroed when disarmed, the vehicle sets the demand directly
+            throttle = SRV_Channels::get_output_scaled(SRV_Channel::k_engine_throttle);
+        } else {
+            throttle = 0.0;
+        }
+    }
+
+    const bool overridden = throttle_override(throttle);
+
+    SRV_Channels::set_output_scaled(SRV_Channel::k_engine_throttle, throttle);
+
+    if (!armed && !overridden && (arming.arming_required() == AP_Arming::Required::YES_ZERO_PWM)) {
+        // Zero PWM when disarmed
+        SRV_Channels::set_output_limit(SRV_Channel::k_engine_throttle, SRV_Channel::Limit::ZERO_PWM);
+    }
+
+    return overridden;
+}
+
+/*
+  check for throttle override. This allows the ICE controller to force
+  the correct starting throttle when starting the engine and maintain idle when disarmed
+ */
+bool AP_ICEngine::throttle_override(float &percentage)
+{
     min_throttle_pct = idle_percent.get();
     #if AP_RPM_ENABLED
-        update_idle_governor(min_throttle_pct);
+        update_idle_governor(min_throttle_pct, percentage);
     #endif // AP_RPM_ENABLED
 
     if (state == ICE_RUNNING &&
@@ -538,9 +585,6 @@ bool AP_ICEngine::throttle_override(float &percentage, const float base_throttle
         min_throttle_pct > percentage)
     {
         percentage = min_throttle_pct;
-        if (allow_throttle_while_disarmed() && !hal.util->get_soft_armed()) {
-            percentage = MAX(percentage, base_throttle);
-        }
         return true;
     }
 
@@ -577,13 +621,6 @@ bool AP_ICEngine::throttle_override(float &percentage, const float base_throttle
         return true;
     }
 #endif // AP_RPM_ENABLED
-
-    // if THROTTLE_WHILE_DISARMED is set then we use the base_throttle, allowing the pilot to control throttle while disarmed
-    if (allow_throttle_while_disarmed() && !hal.util->get_soft_armed() &&
-        base_throttle > percentage) {
-        percentage = base_throttle;
-        return true;
-    }
 
     return false;
 }
@@ -632,7 +669,7 @@ bool AP_ICEngine::engine_control(float start_control, float cold_start, float he
   Update low throttle limit to ensure steady idle for IC Engines
   return a new min_throttle value
 */
-void AP_ICEngine::update_idle_governor(int8_t &min_throttle)
+void AP_ICEngine::update_idle_governor(int8_t &min_throttle, const float throttle)
 {
     if (!enable) {
         return;
@@ -682,7 +719,7 @@ void AP_ICEngine::update_idle_governor(int8_t &min_throttle)
     // Don't adjust idle point if the commanded throttle is above the
     // current idle throttle setpoint and the RPM is above the idle
     // RPM setpoint (Normal flight)
-    if (SRV_Channels::get_output_scaled(SRV_Channel::k_throttle) > min_throttle && !underspeed) {
+    if (throttle > min_throttle && !underspeed) {
         return;
     }
 

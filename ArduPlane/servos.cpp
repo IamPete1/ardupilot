@@ -928,12 +928,13 @@ void Plane::set_servos(void)
     // slew rate limit throttle
     throttle_slew_limit();
 
-    int8_t min_throttle = 0;
 #if AP_ICENGINE_ENABLED
-    if (g2.ice_control.allow_throttle_while_disarmed()) {
-        min_throttle = MAX(aparm.throttle_min.get(), 0);
+    if (!arming.is_armed() && g2.ice_control.allow_throttle_while_disarmed()) {
+        // Engine throttle demand while disarmed, taken before the main throttle is zeroed
+        // The ICE controller uses this in place of the main throttle output
+        const float throttle = SRV_Channels::get_slew_limited_output_scaled(SRV_Channel::k_throttle);
+        SRV_Channels::set_output_scaled(SRV_Channel::k_engine_throttle, MAX(throttle, MAX(aparm.throttle_min.get(), 0)));
     }
-    const float base_throttle = SRV_Channels::get_output_scaled(SRV_Channel::k_throttle);
 #endif
 
     if (!arming.is_armed()) {
@@ -953,26 +954,15 @@ void Plane::set_servos(void)
 
         case AP_Arming::Required::YES_MIN_PWM:
         default:
-            SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, min_throttle);
-            SRV_Channels::set_output_scaled(SRV_Channel::k_throttleLeft, min_throttle);
-            SRV_Channels::set_output_scaled(SRV_Channel::k_throttleRight, min_throttle);
+            SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, 0.0);
+            SRV_Channels::set_output_scaled(SRV_Channel::k_throttleLeft, 0.0);
+            SRV_Channels::set_output_scaled(SRV_Channel::k_throttleRight, 0.0);
             break;
         }
     }
 
-#if AP_ICENGINE_ENABLED
-    float override_pct = SRV_Channels::get_output_scaled(SRV_Channel::k_throttle);
-    if (g2.ice_control.throttle_override(override_pct, base_throttle)) {
-        // the ICE controller wants to override the throttle for starting, idle, or redline
-        SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, override_pct);
-#if HAL_QUADPLANE_ENABLED
-        quadplane.vel_forward.integrator = 0;
-#endif
-    }
-#endif  // AP_ICENGINE_ENABLED
-
     // run output mixer and send values to the hal for output
-    servos_output();
+    servos_output(true);
 }
 
 /*
@@ -1028,7 +1018,7 @@ void Plane::indicate_waiting_for_rud_neutral_to_takeoff(void)
   for each channel and calculates PWM values, then pushes them to
   hal.rcout
  */
-void Plane::servos_output(void)
+void Plane::servos_output(bool update_ice_throttle)
 {
     auto &srv = AP::srv();
     srv.cork();
@@ -1048,6 +1038,16 @@ void Plane::servos_output(void)
 
     // support forced flare option
     force_flare();
+
+#if AP_ICENGINE_ENABLED
+    // Update the engine throttle from the main throttle output, this must be done after all changes to it
+    if (update_ice_throttle && g2.ice_control.update_throttle()) {
+        // the ICE controller is overriding the throttle for starting, idle, or redline
+#if HAL_QUADPLANE_ENABLED
+        quadplane.vel_forward.integrator = 0;
+#endif
+    }
+#endif  // AP_ICENGINE_ENABLED
 
     // implement differential spoilers
     dspoiler_update();

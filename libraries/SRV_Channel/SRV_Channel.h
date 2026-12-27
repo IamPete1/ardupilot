@@ -225,6 +225,7 @@ public:
         k_actuator4             = 187,
         k_actuator5             = 188,
         k_actuator6             = 189,
+        k_engine_throttle       = 190,
         k_nr_aux_servo_functions         ///< This must be the last enum value (only add new values _before_ this one)
     } Function;
 
@@ -459,6 +460,10 @@ public:
 
     // Save MIN/MAX/REVERSED parameters for a function
     static void save_output_min_max(SRV_Channel::Function function, uint16_t min_pwm, uint16_t max_pwm);
+
+    // Force all channels assigned to old_function to new_function, overwriting and saving the FUNCTION parameter
+    // Only to be used for parameter conversion
+    static void force_change_function(SRV_Channel::Function old_function, SRV_Channel::Function new_function);
 
     // save trims
     void save_trim(void);

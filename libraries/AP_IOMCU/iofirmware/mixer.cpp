@@ -186,6 +186,7 @@ void AP_IOMCU_FW::run_mixer(void)
         case SRV_Channel::k_throttle:
         case SRV_Channel::k_throttleLeft:
         case SRV_Channel::k_throttleRight:
+        case SRV_Channel::k_engine_throttle:
             if (mixing.throttle_is_angle) {
                 pwm = mix_output_angle(i, throttle);
             } else {

@@ -17,6 +17,7 @@ local CMD_OIL_PUMP = 3
 local CMD_THROTTLE = 6
 
 local K_THROTTLE = 70
+local K_ENGINE_THROTTLE = 190
 
 -- bind a parameter to a variable given
 local function bind_param(name)
@@ -85,6 +86,12 @@ end
 
 local EFI_FUEL_DENS = bind_param("EFI_FUEL_DENS")
 local SCR_VM_I_COUNT = bind_param("SCR_VM_I_COUNT")
+
+-- servo function to read the throttle from, the ICE controller has its own throttle output
+local throttle_function = K_THROTTLE
+if (param:get('ICE_ENABLE') or 0) > 0 then
+   throttle_function = K_ENGINE_THROTTLE
+end
 
 local uart = serial:find_serial(0) -- first scripting serial
 if not uart then
@@ -354,7 +361,7 @@ local function update_throttle()
       return
    end
    last_throttle_send_ms = now_ms
-   local thr_k = SRV_Channels:get_output_scaled(K_THROTTLE)*10
+   local thr_k = SRV_Channels:get_output_scaled(throttle_function)*10
 
    send_packet(CMD_THROTTLE, thr_k)
 end

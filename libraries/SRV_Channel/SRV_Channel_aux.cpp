@@ -197,6 +197,7 @@ void SRV_Channel::aux_servo_function_setup(void)
     case k_throttleLeft:
     case k_throttleRight:
     case k_airbrake:
+    case k_engine_throttle:
         // fixed wing throttle
         set_range(100);
         break;
@@ -905,6 +906,18 @@ void SRV_Channels::save_output_min_max(SRV_Channel::Function function, uint16_t 
             channels[i].reversed.set_and_save(reversed ? 1 : 0);
         }
     }
+}
+
+// Force all channels assigned to old_function to new_function, overwriting and saving the FUNCTION parameter
+// Only to be used for parameter conversion
+void SRV_Channels::force_change_function(SRV_Channel::Function old_function, SRV_Channel::Function new_function)
+{
+    for (uint8_t i=0; i<NUM_SERVO_CHANNELS; i++) {
+        if (channels[i].function == old_function) {
+            channels[i].function.set_and_save(new_function);
+        }
+    }
+    update_aux_servo_function();
 }
 
 // constrain to output min/max for function

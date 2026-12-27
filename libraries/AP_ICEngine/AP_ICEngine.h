@@ -42,8 +42,10 @@ public:
     // update engine state. Should be called at 10Hz or more
     void update(void);
 
-    // check for throttle override
-    bool throttle_override(float &percent, const float base_throttle);
+    // Update the engine throttle output from the slew limited main throttle output
+    // This should be called after the vehicle has made all changes to the main throttle output
+    // Returns true if the demand is being overridden
+    bool update_throttle();
 
     enum ICE_State {
         ICE_DISABLED = -1,
@@ -81,6 +83,9 @@ private:
     void set_ignition(bool on);
     void set_starter(bool on);
 
+    // check for throttle override
+    bool throttle_override(float &percent);
+
     enum ICE_State state;
 
     // Minimum throttle for idle (from idle_percent or idle governor)
@@ -88,7 +93,7 @@ private:
 
 #if AP_RPM_ENABLED
     // update min throttle for idle governor
-    void update_idle_governor(int8_t &min_throttle);
+    void update_idle_governor(int8_t &min_throttle, const float throttle);
 
     // filter for RPM value
     LowPassFilterConstDtFloat _rpm_filter;

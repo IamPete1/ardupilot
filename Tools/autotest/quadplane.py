@@ -1807,6 +1807,9 @@ class AutoTestQuadPlane(vehicle_test_suite.TestSuite):
         rc_engine_start_chan = 11
         self.setup_ICEngine_vehicle()
 
+        self.progress("Checking throttle output has been converted to engine throttle")
+        self.assert_parameter_value("SERVO3_FUNCTION", 190)
+
         self.wait_ready_to_arm()
         self.wait_rpm(1, 0, 0, minimum_duration=1)
         self.arm_vehicle()
@@ -1838,6 +1841,20 @@ class AutoTestQuadPlane(vehicle_test_suite.TestSuite):
         self.set_parameter("ICE_OPTIONS", 4)
         # remember that throttle is reversed!
         self.wait_servo_channel_value(3, 1300)
+        self.change_mode('FBWA')
+        self.wait_servo_channel_value(3, 2000)
+
+        self.start_subtest("Testing zero PWM engine throttle while disarmed")
+        self.context_push()
+        self.set_parameters({
+            "ICE_OPTIONS": 0,
+            "ARMING_REQUIRE": 2,
+        })
+        self.wait_servo_channel_value(3, 0)
+        self.change_mode('MANUAL')
+        self.wait_servo_channel_value(3, 0)
+        self.context_pop()
+        self.set_rc(3, 1000)
         self.change_mode('FBWA')
         self.wait_servo_channel_value(3, 2000)
 

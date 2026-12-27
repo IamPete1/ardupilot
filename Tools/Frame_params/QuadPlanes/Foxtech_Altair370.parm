@@ -131,8 +131,8 @@ SERVO4_FUNCTION  36
 SERVO5_FUNCTION  21
 SERVO5_REVERSED  1
 
-# throttle on servo7
-SERVO7_FUNCTION  70
+# Engine throttle on servo7
+SERVO7_FUNCTION  190
 
 # motor start on servo8
 SERVO8_FUNCTION  69
